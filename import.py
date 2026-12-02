@@ -2,11 +2,11 @@
 """Huawei Health export (Privacy Center) -> Postgres. Idempotent (upsert).
 
 pip install psycopg2-binary xlrd
-cp .env.example .env   # isi kredensial
+cp .env.example .env   # fill in credentials
 python3 huawei_import.py <export_dir>      # --dry-run = parse only
 
-Config dibaca dari .env (cwd, lalu folder script): PG_DSN atau
-PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE. Env var asli menang atas .env.
+Config is read from .env (cwd, then script folder): PG_DSN or
+PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE. Real env vars take precedence over .env.
 """
 import argparse, glob, json, os, re, sys
 from datetime import date, datetime, timedelta, timezone
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS hw_sleep (
 CREATE INDEX IF NOT EXISTS hw_sleep_day_idx ON hw_sleep (day);
 """
 
-# sheet "9-user health daily statistics": type -> {json key: kolom}
+# sheet "9-user health daily statistics": type -> {json key: column}
 HEALTH_MAP = {
     500023: {"minBpm": "hr_min", "maxBpm": "hr_max"},
     500024: {"lastRestBpm": "rest_hr"},
@@ -111,7 +111,7 @@ def utc(ms):
 
 
 def read_workouts(root):
-    """-> (workouts, hr_points). HR = tp=h-r di detailData (tiap ~5 detik)."""
+    """-> (workouts, hr_points). HR = tp=h-r in detailData (every ~5 seconds)."""
     rows, hr = [], {}
     for f in glob.glob(os.path.join(root, "**", "motion path detail*.json"), recursive=True):
         for r in json.load(open(f, encoding="utf-8")):
@@ -165,7 +165,7 @@ def read_daily(root):
 
 
 def read_health_daily(root):
-    """Sheet 9 punya banyak snapshot per (hari, tipe): yang generateTime terbaru menang."""
+    """Sheet 9 has many snapshots per (day, type): the latest generateTime wins."""
     data = sorted((r[:4] for r in sheet(root, "9-user health daily statistics")),
                   key=lambda r: str(r[0]))
     days = {}
@@ -183,7 +183,7 @@ def read_health_daily(root):
 
 
 def read_sleep(root):
-    """Sequence 700013 (sleep details). Nilai 0 / 255 = tidak valid -> NULL."""
+    """Sequence 700013 (sleep details). Values 0 / 255 = invalid -> NULL."""
     rows = []
     for f in glob.glob(os.path.join(root, "**", "sample sequence data*.json"), recursive=True):
         for r in json.load(open(f, encoding="utf-8")):
@@ -223,7 +223,7 @@ def upsert(cur, table, rows, key, page_size=2000):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("export_dir")
-    ap.add_argument("--env", help="path .env (default: ./.env atau sebelah script)")
+    ap.add_argument("--env", help="path to .env (default: ./.env or next to the script)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     load_env(a.env)
@@ -236,7 +236,7 @@ def main():
         return
     dsn = os.environ.get("PG_DSN", "")
     if not dsn and not os.environ.get("PGHOST"):
-        sys.exit("isi PG_DSN atau PGHOST/PGUSER/PGPASSWORD/PGDATABASE di .env")
+        sys.exit("set PG_DSN or PGHOST/PGUSER/PGPASSWORD/PGDATABASE in .env")
 
     import psycopg2
     with psycopg2.connect(dsn) as conn, conn.cursor() as cur:
